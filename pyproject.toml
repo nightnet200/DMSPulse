@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dmspulse"
+version = "1.0.0"
+description = "Gestor local de conocimiento técnico para Windows 11"
+requires-python = ">=3.12"
+dependencies = ["PySide6>=6.8"]
+
+[tool.dmspulse]
+distribution-version = "v1.0"
+
+[project.scripts]
+dmspulse = "dmspulse.launcher:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+packaging = ["pyinstaller>=6.10"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.data-files]
+"share/dmspulse/config" = [
+	"config/settings.json",
+	"config/categories.json",
+	"config/classification_rules.json",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra"

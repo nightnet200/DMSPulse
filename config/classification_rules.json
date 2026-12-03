@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "minimum_confidence": 0.6,
+  "rules": [
+    {
+      "id": "windows-11",
+      "category": "Windows 11",
+      "subcategory": "Sistema operativo",
+      "keywords": ["windows 11", "win11"],
+      "technologies": ["Windows 11"],
+      "operating_system": "Windows 11",
+      "tags": ["Windows"]
+    },
+    {
+      "id": "linux",
+      "category": "Linux",
+      "subcategory": "Sistema operativo",
+      "keywords": ["linux", "ubuntu", "debian", "fedora"],
+      "technologies": ["Linux"],
+      "tags": ["Linux"]
+    },
+    {
+      "id": "powershell",
+      "category": "PowerShell",
+      "subcategory": "Scripting",
+      "keywords": ["powershell", "pwsh", "ps1", "get-childitem", "set-executionpolicy"],
+      "technologies": ["PowerShell"],
+      "application": "PowerShell",
+      "operating_system": "Windows",
+      "tags": ["PowerShell", "Script"]
+    },
+    {
+      "id": "bash",
+      "category": "Bash",
+      "subcategory": "Scripting",
+      "keywords": ["bash", "shell script", "#!/bin/bash"],
+      "technologies": ["Bash"],
+      "tags": ["Bash", "Script"]
+    },
+    {
+      "id": "python",
+      "category": "Python",
+      "subcategory": "Desarrollo",
+      "keywords": ["python", "pip install", "pyproject.toml", "pytest", "traceback"],
+      "technologies": ["Python"],
+      "tags": ["Python"]
+    },
+    {
+      "id": "git-github",
+      "category": "Git y GitHub",
+      "subcategory": "Control de versiones",
+      "keywords": ["git", "github", "git push", "git pull", "pull request"],
+      "technologies": ["Git", "GitHub"],
+      "application": "Git",
+      "tags": ["Git"]
+    },
+    {
+      "id": "networking",
+      "category": "Redes",
+      "subcategory": "Conectividad",
+      "keywords": ["dns", "tcp/ip", "proxy", "firewall", "wifi", "red de"],
+      "technologies": ["TCP/IP"],
+      "tags": ["Redes"]
+    },
+    {
+      "id": "security",
+      "category": "Seguridad",
+      "subcategory": "Protección",
+      "keywords": ["cve-", "malware", "ransomware", "vulnerabilidad", "certificado tls"],
+      "tags": ["Seguridad"]
+    },
+    {
+      "id": "system-administration",
+      "category": "Administración de sistemas",
+      "subcategory": "Administración",
+      "keywords": ["servicio de windows", "event viewer", "registro de eventos", "active directory"],
+      "technologies": ["Windows Server"],
+      "tags": ["Administración"]
+    },
+    {
+      "id": "software-development",
+      "category": "Desarrollo de software",
+      "subcategory": "Desarrollo",
+      "keywords": ["api", "compilador", "debugger", "refactor", "unit test"],
+      "tags": ["Desarrollo"]
+    },
+    {
+      "id": "databases",
+      "category": "Bases de datos",
+      "subcategory": "Persistencia",
+      "keywords": ["sqlite", "sql query", "postgresql", "mysql", "database"],
+      "technologies": ["SQL"],
+      "tags": ["Base de datos"]
+    },
+    {
+      "id": "artificial-intelligence",
+      "category": "Inteligencia artificial",
+      "subcategory": "IA local",
+      "keywords": ["llm", "ollama", "modelo de lenguaje", "embeddings", "prompt engineering"],
+      "tags": ["IA"]
+    },
+    {
+      "id": "vscode",
+      "category": "VS Code",
+      "subcategory": "Editor",
+      "keywords": ["vs code", "vscode", "visual studio code", "settings.json"],
+      "application": "Visual Studio Code",
+      "tags": ["VS Code"]
+    },
+    {
+      "id": "automation",
+      "category": "Automatización",
+      "subcategory": "Automatización local",
+      "keywords": ["automatizar", "scheduled task", "tarea programada", "script recurrente"],
+      "tags": ["Automatización"]
+    },
+    {
+      "id": "own-applications",
+      "category": "Aplicaciones propias",
+      "subcategory": "Desarrollo interno",
+      "keywords": ["dmspulse", "mappulse", "powerpulse", "aplicación propia"],
+      "tags": ["Aplicación propia"]
+    },
+    {
+      "id": "incident-resolution",
+      "category": "Resolución de incidencias",
+      "subcategory": "Diagnóstico",
+      "keywords": ["error 0x", "stack trace", "incidencia", "no inicia", "dejó de funcionar"],
+      "tags": ["Incidencia"]
+    }
+  ]
+}

@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "theme": "system",
+  "results_page_size": 50,
+  "search_debounce_ms": 180,
+  "backup_interval_days": 7,
+  "backup_retention_count": 10,
+  "compact_mode": false,
+  "data_directory": null
+}
