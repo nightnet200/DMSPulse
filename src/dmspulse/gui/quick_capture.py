@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from uuid import uuid4
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
@@ -13,13 +14,14 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMessageBox,
-    QPlainTextEdit,
     QPushButton,
     QVBoxLayout,
 )
 
+from dmspulse import APP_NAME
 from dmspulse.core.classifier import Classifier
 from dmspulse.core.clipboard_manager import ClipboardManager
+from dmspulse.gui.spell_check_text_edit import SpellCheckTextEdit
 from dmspulse.models import Document
 from dmspulse.models.document import utc_now
 
@@ -27,17 +29,29 @@ from dmspulse.models.document import utc_now
 class QuickCaptureDialog(QDialog):
     def __init__(self, categories: list[str], classifier: Classifier, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Captura rápida")
+        self.setWindowTitle(f"Captura rápida — {APP_NAME}")
         self.setMinimumSize(580, 520)
         self._classifier = classifier
         self._suggestion = None
+        self._suggested_tags = ""
+        self._suggested_keywords = ""
 
         layout = QVBoxLayout(self)
         form = QFormLayout()
         self.title_input = QLineEdit()
-        self.content_input = QPlainTextEdit()
+        self.problem_input = SpellCheckTextEdit()
+        self.problem_input.setPlaceholderText("Describe el problema que se resolvió…")
+        self.problem_input.setMinimumHeight(75)
+        self.content_input = SpellCheckTextEdit()
         self.content_input.setPlaceholderText("Pega o escribe aquí un prompt, respuesta o solución…")
         self.content_input.setMinimumHeight(190)
+        self._suggestion_timer = QTimer(self)
+        self._suggestion_timer.setSingleShot(True)
+        self._suggestion_timer.setInterval(650)
+        self._suggestion_timer.timeout.connect(self._classify)
+        self.title_input.textChanged.connect(self._schedule_classification)
+        self.problem_input.textChanged.connect(self._schedule_classification)
+        self.content_input.textChanged.connect(self._schedule_classification)
         self.type_input = QComboBox()
         self.type_input.addItems(("note", "prompt", "response", "solution", "incident"))
         self.category_input = QComboBox()
@@ -51,7 +65,10 @@ class QuickCaptureDialog(QDialog):
         self.suggestion_label = QLabel("Sin analizar")
         self.suggestion_label.setWordWrap(True)
         form.addRow("Título (opcional)", self.title_input)
-        form.addRow("Contenido", self.content_input)
+        self.problem_label = QLabel("Problema")
+        self.content_label = QLabel("Contenido")
+        form.addRow(self.problem_label, self.problem_input)
+        form.addRow(self.content_label, self.content_input)
         form.addRow("Tipo", self.type_input)
         form.addRow("Categoría", self.category_input)
         form.addRow("Aplicación", self.application_input)
@@ -60,6 +77,10 @@ class QuickCaptureDialog(QDialog):
         form.addRow("Etiquetas", self.tags_input)
         form.addRow("Palabras clave", self.keywords_input)
         form.addRow("Propuesta", self.suggestion_label)
+        self.type_input.currentTextChanged.connect(
+            lambda content_type: self._update_content_fields(form, content_type)
+        )
+        self._update_content_fields(form, self.type_input.currentText())
         layout.addLayout(form, 1)
 
         actions = QVBoxLayout()
@@ -84,12 +105,39 @@ class QuickCaptureDialog(QDialog):
             self.content_input.insertPlainText(text)
             self.content_input.setFocus()
 
+    def _schedule_classification(self, *_args) -> None:
+        if self.content_input.toPlainText().strip():
+            self._suggestion_timer.start()
+        else:
+            self._suggestion_timer.stop()
+
+    def _update_content_fields(self, form: QFormLayout, content_type: str) -> None:
+        is_prompt = content_type == "prompt"
+        is_solution = content_type == "solution"
+        form.setRowVisible(self.problem_input, not is_prompt)
+        if is_prompt:
+            self.content_label.setText("Contenido")
+            self.content_input.setPlaceholderText("Escribe aquí el contenido del prompt…")
+        elif is_solution:
+            self.content_label.setText("Respuesta")
+            self.content_input.setPlaceholderText("Escribe la respuesta o solución…")
+        elif content_type == "response":
+            self.content_label.setText("Respuesta")
+            self.content_input.setPlaceholderText("Escribe aquí la respuesta…")
+        else:
+            self.content_label.setText("Contenido")
+            self.content_input.setPlaceholderText("Pega o escribe aquí el contenido…")
+
     def _classify(self):
         text = self.content_input.toPlainText().strip()
         if not text:
             QMessageBox.information(self, "Captura rápida", "Escribe o pega contenido antes de analizarlo.")
             return None
-        self._suggestion = self._classifier.classify_text(text, title=self.title_input.text())
+        problem = self.problem_input.toPlainText() if self.type_input.currentText() == "solution" else ""
+        classification_text = f"{problem}\n{text}"
+        self._suggestion = self._classifier.classify_text(
+            classification_text, title=self.title_input.text()
+        )
         suggestion = self._suggestion
         if suggestion.category != "Sin clasificar":
             self.category_input.setCurrentText(suggestion.category)
@@ -100,8 +148,17 @@ class QuickCaptureDialog(QDialog):
         self.technologies_input.setText(
             self.technologies_input.text() or ", ".join(suggestion.technologies)
         )
-        self.tags_input.setText(self.tags_input.text() or ", ".join(suggestion.tags))
-        self.keywords_input.setText(self.keywords_input.text() or ", ".join(suggestion.keywords))
+        suggested_tags = ", ".join(suggestion.tags)
+        if not self.tags_input.text().strip() or self.tags_input.text().strip() == self._suggested_tags:
+            self.tags_input.setText(suggested_tags)
+        self._suggested_tags = suggested_tags
+        suggested_keyword = suggestion.keywords[0] if suggestion.keywords else ""
+        if (
+            not self.keywords_input.text().strip()
+            or self.keywords_input.text().strip() == self._suggested_keywords
+        ):
+            self.keywords_input.setText(suggested_keyword)
+        self._suggested_keywords = suggested_keyword
         if self.type_input.currentText() == "note":
             self.type_input.setCurrentText(suggestion.content_type)
         self.suggestion_label.setText(
@@ -119,17 +176,24 @@ class QuickCaptureDialog(QDialog):
     def _save(self) -> None:
         content = self.content_input.toPlainText().strip()
         if not content:
-            QMessageBox.warning(self, "Captura vacía", "Añade un prompt, respuesta o solución para guardar.")
+            QMessageBox.warning(self, "Captura vacía", "Añade el contenido o la respuesta para guardar.")
             return
         suggestion = self._suggestion or self._classify()
         if suggestion is None:
             return
         content_type = self.type_input.currentText()
+        if content_type == "solution" and not self.problem_input.toPlainText().strip():
+            QMessageBox.warning(
+                self,
+                "Solución incompleta",
+                "Completa el campo Problema para guardar la solución.",
+            )
+            return
         field_by_type = {
             "prompt": "prompt",
             "response": "response",
             "incident": "problem",
-            "solution": "solution",
+            "solution": "response",
             "note": "solution",
         }
         content_field = field_by_type.get(content_type, "solution")
@@ -148,6 +212,8 @@ class QuickCaptureDialog(QDialog):
             "updated_at": now,
             content_field: content,
         }
+        if content_type == "solution":
+            values["problem"] = self.problem_input.toPlainText().strip()
         try:
             self._result = Document(**values)
         except (TypeError, ValueError) as error:

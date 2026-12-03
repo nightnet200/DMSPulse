@@ -18,6 +18,8 @@ Instala el proyecto y sus herramientas de prueba con `pip install -e ".[dev]"`. 
 
 En Windows, `build.ps1` utiliza `DMSPulse.spec` y genera `dist/DMSPulse.exe` como aplicación sin consola. La base de datos y los backups permanecen en la carpeta de datos del usuario, no junto al ejecutable.
 
+Los campos de contenido incluyen corrección ortográfica local en español e inglés: los posibles errores se subrayan y el menú contextual permite aplicar una sugerencia o ignorar una palabra en ese campo. No se envía texto a servicios externos.
+
 Los datos de usuario se guardan fuera del directorio de instalación, bajo `%LOCALAPPDATA%\DMSPulse` en Windows. Para pruebas o ejecución aislada se puede definir `DMSPULSE_DATA_DIR`.
 
 ## Estructura

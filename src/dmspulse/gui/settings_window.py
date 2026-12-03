@@ -19,11 +19,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from dmspulse import APP_NAME
+
 
 class SettingsDialog(QDialog):
     def __init__(self, settings: dict, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Configuración de DMSPulse")
+        self.setWindowTitle(f"Configuración de {APP_NAME}")
         self.setMinimumWidth(520)
         self._settings = dict(settings)
 

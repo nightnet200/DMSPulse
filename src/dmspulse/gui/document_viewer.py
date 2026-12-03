@@ -27,7 +27,7 @@ class DocumentViewer(QFrame):
     favoriteChanged = Signal(bool)
 
     _CONTENT_FIELDS = (
-        ("problem", "Incidencia"),
+        ("problem", "Problema"),
         ("prompt", "Prompt original"),
         ("response", "Respuesta"),
         ("solution", "Solución validada"),
@@ -121,6 +121,12 @@ class DocumentViewer(QFrame):
 
         for field_name, caption in self._CONTENT_FIELDS:
             value = getattr(document, field_name)
+            if field_name == "response" and document.content_type == "solution":
+                value = "\n\n".join(dict.fromkeys(
+                    part for part in (document.response, document.solution) if part
+                ))
+            elif field_name == "solution" and document.content_type == "solution":
+                continue
             if not value:
                 continue
             group = QGroupBox(caption)
@@ -154,6 +160,12 @@ class DocumentViewer(QFrame):
         parts = [f"# {document.title}", f"Categoría: {document.category}"]
         for field_name, caption in self._CONTENT_FIELDS:
             value = getattr(document, field_name)
+            if field_name == "response" and document.content_type == "solution":
+                value = "\n\n".join(dict.fromkeys(
+                    part for part in (document.response, document.solution) if part
+                ))
+            elif field_name == "solution" and document.content_type == "solution":
+                continue
             if value:
                 parts.extend((f"## {caption}", value))
         self.copyRequested.emit("\n\n".join(parts))

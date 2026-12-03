@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from uuid import uuid4
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
     QDialog,
     QDialogButtonBox,
     QFormLayout,
+    QLabel,
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
@@ -20,7 +22,9 @@ from PySide6.QtWidgets import (
     QPushButton,
 )
 
+from dmspulse import APP_NAME
 from dmspulse.core.classifier import Classifier
+from dmspulse.gui.spell_check_text_edit import SpellCheckTextEdit
 from dmspulse.models import Document
 from dmspulse.models.document import utc_now
 
@@ -34,10 +38,13 @@ class DocumentEditorDialog(QDialog):
         parent=None,
     ) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Nuevo documento" if document is None else "Editar documento")
+        title = "Nuevo documento" if document is None else "Editar documento"
+        self.setWindowTitle(f"{title} — {APP_NAME}")
         self.setMinimumSize(620, 680)
         self._document = document
         self._classifier = classifier
+        self._suggested_tags = ""
+        self._suggested_keywords = ""
 
         outer = QVBoxLayout(self)
         scroll = QScrollArea()
@@ -65,8 +72,20 @@ class DocumentEditorDialog(QDialog):
         self.problem_input = self._text_area()
         self.prompt_input = self._text_area()
         self.response_input = self._text_area()
-        self.solution_input = self._text_area()
         self.observations_input = self._text_area()
+        self._suggestion_timer = QTimer(self)
+        self._suggestion_timer.setSingleShot(True)
+        self._suggestion_timer.setInterval(650)
+        self._suggestion_timer.timeout.connect(self._suggest_classification)
+        for field in (
+            self.title_input,
+            self.problem_input,
+            self.prompt_input,
+            self.response_input,
+            self.observations_input,
+        ):
+            signal = field.textChanged
+            signal.connect(self._schedule_classification)
 
         form.addRow("Título", self.title_input)
         form.addRow("Tipo", self.type_input)
@@ -80,11 +99,15 @@ class DocumentEditorDialog(QDialog):
         form.addRow("Valoración", self.rating_input)
         form.addRow("Estado", self.validated_input)
         form.addRow("Favorito", self.favorite_input)
-        form.addRow("Incidencia relacionada", self.problem_input)
-        form.addRow("Prompt original", self.prompt_input)
+        form.addRow("Problema", self.problem_input)
+        self.prompt_label = QLabel("Texto del prompt")
+        form.addRow(self.prompt_label, self.prompt_input)
         form.addRow("Respuesta", self.response_input)
-        form.addRow("Solución", self.solution_input)
         form.addRow("Observaciones", self.observations_input)
+        self.type_input.currentTextChanged.connect(
+            lambda content_type: self._update_content_rows(form, content_type)
+        )
+        self._update_content_rows(form, self.type_input.currentText())
         scroll.setWidget(body)
         outer.addWidget(scroll, 1)
 
@@ -102,7 +125,7 @@ class DocumentEditorDialog(QDialog):
 
     @staticmethod
     def _text_area() -> QPlainTextEdit:
-        editor = QPlainTextEdit()
+        editor = SpellCheckTextEdit()
         editor.setMinimumHeight(80)
         editor.setMaximumHeight(160)
         return editor
@@ -122,8 +145,10 @@ class DocumentEditorDialog(QDialog):
         self.favorite_input.setChecked(document.is_favorite)
         self.problem_input.setPlainText(document.problem)
         self.prompt_input.setPlainText(document.prompt)
-        self.response_input.setPlainText(document.response)
-        self.solution_input.setPlainText(document.solution)
+        response_parts = dict.fromkeys(
+            part for part in (document.response, document.solution) if part
+        )
+        self.response_input.setPlainText("\n\n".join(response_parts))
         self.observations_input.setPlainText(document.observations)
 
     def _suggest_classification(self) -> None:
@@ -133,7 +158,6 @@ class DocumentEditorDialog(QDialog):
                 self.problem_input.toPlainText(),
                 self.prompt_input.toPlainText(),
                 self.response_input.toPlainText(),
-                self.solution_input.toPlainText(),
                 self.observations_input.toPlainText(),
             )
         )
@@ -148,16 +172,57 @@ class DocumentEditorDialog(QDialog):
         self.technologies_input.setText(
             self.technologies_input.text() or ", ".join(suggestion.technologies)
         )
-        self.tags_input.setText(self.tags_input.text() or ", ".join(suggestion.tags))
-        self.keywords_input.setText(self.keywords_input.text() or ", ".join(suggestion.keywords))
+        self._update_suggestion_field(
+            self.tags_input,
+            self._suggested_tags,
+            ", ".join(suggestion.tags),
+        )
+        self._suggested_tags = ", ".join(suggestion.tags)
+        keyword = suggestion.keywords[0] if suggestion.keywords else ""
+        self._update_suggestion_field(
+            self.keywords_input,
+            self._suggested_keywords,
+            keyword,
+        )
+        self._suggested_keywords = keyword
         if self.type_input.currentText() == "note":
             self.type_input.setCurrentText(suggestion.content_type)
+
+    def _schedule_classification(self, *_args) -> None:
+        self._suggestion_timer.start()
+
+    def _update_content_rows(self, form: QFormLayout, content_type: str) -> None:
+        is_prompt = content_type == "prompt"
+        form.setRowVisible(self.problem_input, not is_prompt)
+        form.setRowVisible(self.response_input, not is_prompt)
+        form.setRowVisible(self.prompt_input, content_type != "solution")
+        self.prompt_label.setText("Contenido" if is_prompt else "Texto del prompt")
+
+    @staticmethod
+    def _update_suggestion_field(field: QLineEdit, previous: str, suggestion: str) -> None:
+        current = field.text().strip()
+        if not current or current == previous:
+            field.setText(suggestion)
 
     @staticmethod
     def _split_values(value: str) -> list[str]:
         return list(dict.fromkeys(part.strip() for part in value.split(",") if part.strip()))
 
     def _save(self) -> None:
+        if self.type_input.currentText() == "solution" and not self.problem_input.toPlainText().strip():
+            QMessageBox.warning(
+                self,
+                "Solución incompleta",
+                "Completa el campo Problema para guardar la solución.",
+            )
+            return
+        if self.type_input.currentText() == "solution" and not self.response_input.toPlainText().strip():
+            QMessageBox.warning(
+                self,
+                "Solución incompleta",
+                "Completa el campo Respuesta para guardar la solución.",
+            )
+            return
         try:
             existing = self._document
             now = utc_now()
@@ -165,10 +230,18 @@ class DocumentEditorDialog(QDialog):
                 id=existing.id if existing else str(uuid4()),
                 title=self.title_input.text(),
                 content_type=self.type_input.currentText(),
-                problem=self.problem_input.toPlainText(),
+                problem=(
+                    ""
+                    if self.type_input.currentText() == "prompt"
+                    else self.problem_input.toPlainText()
+                ),
                 prompt=self.prompt_input.toPlainText(),
-                response=self.response_input.toPlainText(),
-                solution=self.solution_input.toPlainText(),
+                response=(
+                    ""
+                    if self.type_input.currentText() == "prompt"
+                    else self.response_input.toPlainText()
+                ),
+                solution="",
                 category=self.category_input.currentText(),
                 subcategory=self.subcategory_input.text(),
                 application=self.application_input.text(),

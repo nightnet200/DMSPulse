@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QFrame, QVBoxLayout, QPushButton, QLabel
+import sys
+from pathlib import Path
 
+from PySide6.QtCore import Signal
+from PySide6.QtGui import QIcon
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 class Sidebar(QFrame):
     pageSelected = Signal(str)
@@ -14,9 +17,7 @@ class Sidebar(QFrame):
         ("Inicio", "⌂"),
         ("Todos los documentos", "▤"),
         ("Prompts", "✦"),
-        ("Respuestas", "↳"),
         ("Soluciones", "✓"),
-        ("Incidencias", "⚑"),
         ("Categorías", "▦"),
         ("Favoritos", "★"),
         ("Etiquetas", "◇"),
@@ -34,12 +35,21 @@ class Sidebar(QFrame):
         layout.setContentsMargins(14, 20, 14, 16)
         layout.setSpacing(6)
 
-        brand = QLabel("DMSPulse")
+        brand_row = QHBoxLayout()
+        brand_row.setSpacing(9)
+        icon_label = QLabel()
+        icon_label.setObjectName("brandIcon")
+        bundle_root = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parents[3]))
+        icon_path = bundle_root / "resources" / "icons" / "dmspulse.svg"
+        icon_label.setPixmap(QIcon(str(icon_path)).pixmap(32, 32))
+        icon_label.setFixedSize(32, 32)
+        brand_row.addWidget(icon_label)
+
+        brand = QLabel("Biblioteca Técnica")
         brand.setObjectName("brand")
-        layout.addWidget(brand)
-        subtitle = QLabel("Biblioteca técnica local")
-        subtitle.setObjectName("muted")
-        layout.addWidget(subtitle)
+        brand.setWordWrap(True)
+        brand_row.addWidget(brand, 1)
+        layout.addLayout(brand_row)
         layout.addSpacing(18)
 
         create_button = QPushButton("＋   Nuevo documento")

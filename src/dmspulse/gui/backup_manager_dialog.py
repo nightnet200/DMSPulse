@@ -22,13 +22,14 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from dmspulse import APP_NAME
 from dmspulse.core.backup_manager import BackupManager
 
 
 class BackupManagerDialog(QDialog):
     def __init__(self, backup_manager: BackupManager, retention_count: int, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("Copias de seguridad — DMSPulse")
+        self.setWindowTitle(f"Copias de seguridad — {APP_NAME}")
         self.setMinimumSize(720, 470)
         self.backup_manager = backup_manager
         self.retention_count = retention_count

@@ -2,6 +2,7 @@
 
 from pathlib import Path
 import tomllib
+from PyInstaller.utils.hooks import collect_data_files
 
 project_root = Path(SPECPATH).resolve()
 project = tomllib.loads((project_root / "pyproject.toml").read_text(encoding="utf-8"))["project"]
@@ -16,7 +17,10 @@ analysis = Analysis(
     datas=[
         (str(project_root / "config"), "config"),
         (str(project_root / "resources" / "icons" / "dmspulse.svg"), "resources/icons"),
-    ],
+        (str(project_root / "resources" / "icons" / "dmspulse.ico"), "resources/icons"),
+    ] + collect_data_files(
+        "spellchecker", includes=["resources/es.json.gz", "resources/en.json.gz"]
+    ),
     hiddenimports=["PySide6.QtSvg"],
     hookspath=[],
     hooksconfig={},

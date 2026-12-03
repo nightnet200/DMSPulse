@@ -30,7 +30,7 @@ class ClipboardManager:
             "prompt": ("Prompt original", document.prompt),
             "response": ("Respuesta", document.response),
             "solution": ("Solución", document.solution),
-            "problem": ("Incidencia", document.problem),
+            "problem": ("Problema", document.problem),
         }
         if section != "all":
             if section not in fields:

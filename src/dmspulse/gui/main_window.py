@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QSplitter,
 )
 
+from dmspulse import APP_NAME, DISPLAY_VERSION
 from dmspulse.core.backup_manager import BackupError, BackupManager
 from dmspulse.core.classifier import Classifier
 from dmspulse.core.clipboard_manager import ClipboardManager
@@ -42,7 +43,7 @@ from dmspulse.models import Document
 _STYLE = """
 QMainWindow, QWidget { background: #f5f7fb; color: #172033; font-family: 'Segoe UI'; font-size: 10pt; }
 #sidebar { background: #edf1f8; border-right: 1px solid #dfe5ef; }
-#brand { font-size: 19pt; font-weight: 700; color: #2358c4; }
+#brand { font-size: 13pt; font-weight: 700; color: #2358c4; }
 #muted { color: #68758b; }
 #sectionTitle { font-size: 14pt; font-weight: 650; }
 #navButton { text-align: left; padding: 9px 10px; border: 0; border-radius: 7px; color: #34415a; }
@@ -65,7 +66,7 @@ QSplitter::handle { background: #e4e9f1; width: 3px; }
 _DARK_STYLE = """
 QMainWindow, QWidget { background: #171b24; color: #e7ebf3; font-family: 'Segoe UI'; font-size: 10pt; }
 #sidebar { background: #202633; border-right: 1px solid #333d50; }
-#brand { font-size: 19pt; font-weight: 700; color: #8db4ff; }
+#brand { font-size: 13pt; font-weight: 700; color: #8db4ff; }
 #muted { color: #a3aec2; }
 #sectionTitle { font-size: 14pt; font-weight: 650; }
 #navButton { text-align: left; padding: 9px 10px; border: 0; border-radius: 7px; color: #d3d9e5; background: transparent; }
@@ -87,9 +88,13 @@ QSplitter::handle { background: #343e50; width: 3px; }
 class MainWindow(QMainWindow):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle("DMSPulse — Biblioteca técnica")
-        icon_path = self._resource_path("resources/icons/dmspulse.svg")
-        self.setWindowIcon(QIcon(str(icon_path)))
+        self.setWindowTitle(f"DMSPulse — Biblioteca técnica v{DISPLAY_VERSION}")
+        icon_path = self._resource_path("resources/icons/dmspulse.ico")
+        application_icon = QIcon(str(icon_path))
+        self.setWindowIcon(application_icon)
+        application = QApplication.instance()
+        if application is not None:
+            application.setWindowIcon(application_icon)
         self.setMinimumSize(1100, 680)
         self.resize(1440, 900)
         self.setStyleSheet(_STYLE)
@@ -288,12 +293,8 @@ class MainWindow(QMainWindow):
         )
         if self._active_page == "Prompts":
             filters = replace(filters, content_type="prompt")
-        elif self._active_page == "Respuestas":
-            filters = replace(filters, content_type="response")
         elif self._active_page == "Soluciones":
             filters = replace(filters, content_type="solution")
-        elif self._active_page == "Incidencias":
-            filters = replace(filters, content_type="incident")
         self._current_filters = filters
 
         response = self.search_engine.search(
@@ -408,6 +409,24 @@ class MainWindow(QMainWindow):
         file_menu.addAction("Administrar copias de seguridad…", self._manage_backups)
         file_menu.addAction("Crear copia de seguridad ahora", self._create_backup)
         file_menu.addAction("Restaurar copia de seguridad…", self._restore_backup)
+
+        about_menu = self.menuBar().addMenu("About")
+        about_menu.addAction(f"Acerca de {APP_NAME}", self._show_about)
+
+    def _show_about(self) -> None:
+        description = (
+            "Biblioteca local para recopilar, clasificar y encontrar prompts, "
+            "respuestas, soluciones e incidencias técnicas. Organiza el conocimiento "
+            "con categorías, etiquetas y favoritos; permite buscar, importar y exportar "
+            "documentos, y mantener copias de seguridad."
+        )
+        QMessageBox.about(
+            self,
+            f"Acerca de {APP_NAME}",
+            f"<h3>{APP_NAME}</h3><p>{description}</p>"
+            f"<p>Creado por <a href=\"mailto:sagazmaker@gmail.com\">"
+            f"sagazmaker@gmail.com</a> · {APP_NAME}</p>",
+        )
 
     def _manage_backups(self) -> None:
         dialog = BackupManagerDialog(
@@ -572,7 +591,8 @@ class MainWindow(QMainWindow):
 
 def run() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
-    app.setApplicationName("DMSPulse")
+    app.setApplicationName(APP_NAME)
+    app.setWindowIcon(QIcon(str(MainWindow._resource_path("resources/icons/dmspulse.ico"))))
     window = MainWindow()
     window.show()
     return app.exec()
