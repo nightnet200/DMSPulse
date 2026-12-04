@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from dmspulse.core.paths import get_data_directory
+from dmspulse.core.paths import get_config_directory, get_data_directory
 
 CONFIG_SCHEMA_VERSION = 1
 CONFIG_FILES = frozenset({"settings.json", "categories.json", "classification_rules.json"})
@@ -41,10 +41,11 @@ class ConfigurationStore:
                     else installed_defaults
                 )
         self.defaults_directory = Path(defaults_directory)
-        self.user_directory = (
-            Path(user_directory) if user_directory is not None else get_data_directory() / "config"
-        )
+        use_default_directory = user_directory is None
+        self.user_directory = Path(user_directory) if user_directory is not None else get_config_directory()
         self.user_directory.mkdir(parents=True, exist_ok=True)
+        if use_default_directory:
+            self._migrate_legacy_config(get_data_directory() / "config")
         self._ensure_defaults()
 
     def load(self, name: str) -> dict[str, Any]:
@@ -79,6 +80,16 @@ class ConfigurationStore:
                 raise ConfigurationError(f"No se encuentra la configuración predeterminada {name}.")
             shutil.copyfile(source, target)
 
+    def _migrate_legacy_config(self, legacy_directory: Path) -> None:
+        """Copia la configuración del directorio de datos usado por versiones anteriores."""
+        if not legacy_directory.is_dir():
+            return
+        for name in CONFIG_FILES:
+            source = legacy_directory / name
+            target = self.user_directory / name
+            if source.is_file() and not target.exists():
+                shutil.copy2(source, target)
+
     def _config_path(self, name: str) -> Path:
         if name not in CONFIG_FILES:
             raise ConfigurationError(f"Archivo de configuración no permitido: {name}")
@@ -100,7 +111,7 @@ class ConfigurationStore:
                 "backup_interval_days": (0, 365),
                 "backup_retention_count": (1, 100),
             }
-            if config.get("theme", "system") not in {"system", "light", "dark"}:
+            if config.get("theme", "dark") not in {"system", "light", "dark"}:
                 raise ConfigurationError("theme debe ser system, light o dark.")
             for key, (minimum, maximum) in ranges.items():
                 value = config.get(key)

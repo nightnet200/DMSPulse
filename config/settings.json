@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "theme": "system",
+  "theme": "dark",
   "results_page_size": 50,
   "search_debounce_ms": 180,
   "backup_interval_days": 7,

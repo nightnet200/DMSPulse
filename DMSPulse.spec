@@ -19,7 +19,7 @@ analysis = Analysis(
         (str(project_root / "resources" / "icons" / "dmspulse.svg"), "resources/icons"),
         (str(project_root / "resources" / "icons" / "dmspulse.ico"), "resources/icons"),
     ] + collect_data_files(
-        "spellchecker", includes=["resources/es.json.gz", "resources/en.json.gz"]
+        "spellchecker", includes=["resources/es.json.gz"]
     ),
     hiddenimports=["PySide6.QtSvg"],
     hookspath=[],

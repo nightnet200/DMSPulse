@@ -1,5 +1,6 @@
 param(
-    [switch]$KeepInstallationAndData,
+    [switch]$KeepData,
+    [switch]$KeepConfiguration,
     [switch]$Quiet
 )
 
@@ -10,24 +11,41 @@ $installDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
 $appExecutable = Join-Path $installDirectory 'DMSPulse.exe'
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DMSPulse'
 $defaultDataDirectory = Join-Path $env:LOCALAPPDATA 'DMSPulse'
+$configurationDirectory = Join-Path $env:APPDATA 'DMSPulse\config'
+$legacyConfigurationDirectory = Join-Path $defaultDataDirectory 'config'
 Set-Location -LiteralPath $env:TEMP
 
-$removeInstallationAndData = -not $KeepInstallationAndData
-if (-not $KeepInstallationAndData) {
+$removeData = -not $KeepData
+$removeConfiguration = -not $KeepConfiguration
+if (-not $Quiet -and -not $KeepData) {
     $choice = [System.Windows.Forms.MessageBox]::Show(
-        "¿Deseas eliminar la carpeta de instalación junto con los documentos y la configuración personal?`r`n`r`n" +
-        "Sí: elimina la carpeta de instalación y los datos/configuración del usuario.`r`n" +
-        "No: conserva la carpeta de instalación junto con los datos y la configuración.`r`n`r`n" +
-        "En ambos casos se eliminan los accesos directos y el registro de desinstalación.",
+        "¿Deseas eliminar los documentos, la base de datos y las copias de seguridad de DMSPulse?`r`n`r`n" +
+        "Sí: elimina los datos de usuario.`r`n" +
+        "No: conserva los datos de usuario.",
         'Desinstalar DMSPulse',
         [System.Windows.Forms.MessageBoxButtons]::YesNoCancel,
         [System.Windows.Forms.MessageBoxIcon]::Question
     )
     if ($choice -eq [System.Windows.Forms.DialogResult]::Cancel) { exit 0 }
-    $removeInstallationAndData = $choice -eq [System.Windows.Forms.DialogResult]::Yes
+    $removeData = $choice -eq [System.Windows.Forms.DialogResult]::Yes
+}
+if (-not $Quiet -and -not $KeepConfiguration) {
+    $choice = [System.Windows.Forms.MessageBox]::Show(
+        "¿Deseas eliminar los archivos de configuración de DMSPulse?`r`n`r`n" +
+        "Sí: elimina preferencias, categorías y reglas personalizadas.`r`n" +
+        "No: conserva los archivos de configuración para una instalación futura.",
+        'Desinstalar DMSPulse',
+        [System.Windows.Forms.MessageBoxButtons]::YesNoCancel,
+        [System.Windows.Forms.MessageBoxIcon]::Question
+    )
+    if ($choice -eq [System.Windows.Forms.DialogResult]::Cancel) { exit 0 }
+    $removeConfiguration = $choice -eq [System.Windows.Forms.DialogResult]::Yes
 }
 
-$settingsPath = Join-Path $defaultDataDirectory 'config\settings.json'
+$settingsPath = Join-Path $configurationDirectory 'settings.json'
+if (-not (Test-Path $settingsPath)) {
+    $settingsPath = Join-Path $legacyConfigurationDirectory 'settings.json'
+}
 $customDataDirectory = $null
 if (Test-Path $settingsPath) {
     try {
@@ -35,12 +53,12 @@ if (Test-Path $settingsPath) {
         if ($settings.data_directory) { $customDataDirectory = [string]$settings.data_directory }
     } catch {
         [System.Windows.Forms.MessageBox]::Show(
-            "No se pudo leer settings.json. Se conservará la configuración por seguridad.",
+            "No se pudo leer settings.json. Se conservarán los datos por seguridad.",
             'Aviso de desinstalación',
             [System.Windows.Forms.MessageBoxButtons]::OK,
             [System.Windows.Forms.MessageBoxIcon]::Warning
         ) | Out-Null
-        $removeInstallationAndData = $false
+        $removeData = $false
     }
 }
 
@@ -93,21 +111,49 @@ try {
 
 if (Test-Path $uninstallKey) { Remove-Item -LiteralPath $uninstallKey -Recurse -Force }
 
-if ($removeInstallationAndData) {
+if ($removeData -and -not $removeConfiguration -and (Test-Path $legacyConfigurationDirectory)) {
+    New-Item -ItemType Directory -Force -Path $configurationDirectory | Out-Null
+    foreach ($name in @('settings.json', 'categories.json', 'classification_rules.json')) {
+        $source = Join-Path $legacyConfigurationDirectory $name
+        $target = Join-Path $configurationDirectory $name
+        if ((Test-Path $source) -and -not (Test-Path $target)) {
+            Copy-Item -LiteralPath $source -Destination $target
+        }
+    }
+}
+
+if ($removeConfiguration) {
+    foreach ($directory in @($configurationDirectory, $legacyConfigurationDirectory)) {
+        foreach ($name in @('settings.json', 'categories.json', 'classification_rules.json')) {
+            $configFile = Join-Path $directory $name
+            if (Test-Path $configFile) { Remove-Item -LiteralPath $configFile -Force -ErrorAction SilentlyContinue }
+        }
+        if ((Test-Path $directory) -and -not (Get-ChildItem -LiteralPath $directory -Force | Select-Object -First 1)) {
+            Remove-Item -LiteralPath $directory -Force -ErrorAction SilentlyContinue
+        }
+    }
+}
+
+if ($removeData) {
     if (Test-Path $defaultDataDirectory) {
         Remove-Item -LiteralPath $defaultDataDirectory -Recurse -Force -ErrorAction SilentlyContinue
     }
     if ($customDataDirectory -and (Test-Path $customDataDirectory)) {
         $customPath = [System.IO.Path]::GetFullPath($customDataDirectory)
         $driveRoot = [System.IO.Path]::GetPathRoot($customPath)
-        if ($customPath -ne $driveRoot -and $customPath -ne $env:USERPROFILE) {
-            Remove-Item -LiteralPath $customPath -Recurse -Force -ErrorAction SilentlyContinue
+        if ($customPath -ne $driveRoot -and $customPath -ne $env:USERPROFILE -and
+            $customPath -ne [System.IO.Path]::GetFullPath($defaultDataDirectory)) {
+            Remove-Item -LiteralPath (Join-Path $customPath 'dmspulse.db') -Force -ErrorAction SilentlyContinue
+            Remove-Item -LiteralPath (Join-Path $customPath 'backups') -Recurse -Force -ErrorAction SilentlyContinue
+            if ((Test-Path $customPath) -and -not (Get-ChildItem -LiteralPath $customPath -Force | Select-Object -First 1)) {
+                Remove-Item -LiteralPath $customPath -Force -ErrorAction SilentlyContinue
+            }
         }
     }
 }
 
-# PowerShell se ejecuta desde la carpeta que puede retirarse; difiere el borrado hasta salir.
-if ($removeInstallationAndData -and (Test-Path $installDirectory)) {
+# PowerShell se ejecuta desde la carpeta que se retira; difiere el borrado hasta salir.
+if (Test-Path $installDirectory) {
     $quotedDirectory = ConvertTo-Json -InputObject $installDirectory -Compress
     $uninstallerProcessId = $PID
     $cleanupScript = "`$directory = $quotedDirectory; " +
@@ -119,11 +165,9 @@ if ($removeInstallationAndData -and (Test-Path $installDirectory)) {
     ) -WorkingDirectory $env:TEMP | Out-Null
 }
 
-$message = if ($removeInstallationAndData) {
-    'La carpeta de instalación y los datos de usuario se eliminarán.'
-} else {
-    'Se conservarán la carpeta de instalación, los documentos y la configuración personal.'
-}
+$dataMessage = if ($removeData) { 'Se eliminarán los datos de usuario.' } else { 'Se conservarán los datos de usuario.' }
+$configurationMessage = if ($removeConfiguration) { 'Se eliminará la configuración.' } else { 'Se conservará la configuración.' }
+$message = "La aplicación se desinstaló. $dataMessage $configurationMessage Los accesos directos se eliminaron."
 if (-not $Quiet) {
     [System.Windows.Forms.MessageBox]::Show(
         $message,

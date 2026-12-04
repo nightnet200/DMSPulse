@@ -25,6 +25,18 @@ def get_data_directory() -> Path:
     return base / APP_DIRECTORY_NAME
 
 
+def get_config_directory() -> Path:
+    """Devuelve la carpeta persistente de configuración del usuario."""
+    if sys.platform == "win32":
+        roaming_app_data = os.environ.get("APPDATA")
+        base = Path(roaming_app_data) if roaming_app_data else Path.home() / "AppData" / "Roaming"
+    else:
+        xdg_config_home = os.environ.get("XDG_CONFIG_HOME")
+        base = Path(xdg_config_home).expanduser() if xdg_config_home else Path.home() / ".config"
+
+    return base / APP_DIRECTORY_NAME / "config"
+
+
 def get_database_path() -> Path:
     """Devuelve la ubicación recomendada de la base de datos principal."""
     return get_data_directory() / "dmspulse.db"

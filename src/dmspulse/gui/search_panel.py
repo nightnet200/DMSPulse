@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QSignalBlocker, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QComboBox,
     QFrame,
@@ -88,6 +88,7 @@ class SearchPanel(QFrame):
 
     def populate(self, response: SearchResponse) -> None:
         selected_id = self.current_document_id
+        blocker = QSignalBlocker(self.results_list)
         self.results_list.clear()
         self.results_label.setText(f"{response.total:,} resultados")
         selected_item = None
@@ -111,6 +112,10 @@ class SearchPanel(QFrame):
             self.results_list.setCurrentItem(selected_item)
         elif self.results_list.count():
             self.results_list.setCurrentRow(0)
+        del blocker
+        current = self.results_list.currentItem()
+        if current is not None:
+            self._select_item(current)
 
     @property
     def current_document_id(self) -> str | None:

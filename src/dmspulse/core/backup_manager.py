@@ -23,7 +23,7 @@ class BackupManager:
         self.backup_directory = (
             Path(backup_directory) if backup_directory is not None else get_data_directory() / "backups"
         )
-        self.database.initialize()
+        self.database.ensure_initialized()
 
     def create_backup(self, retention_count: int = 10) -> Path:
         """Crea un snapshot SQLite consistente y aplica retención por antigüedad."""
@@ -132,6 +132,7 @@ class BackupManager:
                 source.backup(self.database.connection)
             finally:
                 source.close()
+            self.database.initialize()
             result = self.database.connection.execute("PRAGMA integrity_check").fetchone()[0]
             if result != "ok":
                 raise BackupError(f"La base restaurada no superó integrity_check: {result}")

@@ -1,4 +1,4 @@
-"""Corrector ortográfico local en español e inglés."""
+"""Corrector ortográfico local en castellano."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ class SpellingCorrector:
     """Detecta errores comunes y propone alternativas sin conexión."""
 
     def __init__(self) -> None:
-        self._dictionaries = (SpellChecker(language="es"), SpellChecker(language="en"))
+        self._dictionary = SpellChecker(language="es")
 
     @staticmethod
     def should_check(word: str) -> bool:
@@ -30,7 +30,7 @@ class SpellingCorrector:
         if not self.should_check(word):
             return False
         normalized = word.casefold()
-        return not any(normalized in dictionary for dictionary in self._dictionaries)
+        return normalized not in self._dictionary
 
     def find_misspellings(
         self, text: str, ignored_words: Iterable[str] = ()
@@ -47,18 +47,12 @@ class SpellingCorrector:
             return []
 
         normalized = word.casefold()
-        ordered: list[str] = []
-        for dictionary in self._dictionaries:
-            if normalized not in dictionary:
-                candidates = dictionary.candidates(normalized) or set()
-                ordered.extend(
-                    sorted(
-                        candidates,
-                        key=lambda candidate: dictionary.word_frequency[candidate],
-                        reverse=True,
-                    )
-                )
-        ordered = list(dict.fromkeys(ordered))[:limit]
+        candidates = self._dictionary.candidates(normalized) or set()
+        ordered = sorted(
+            candidates,
+            key=lambda candidate: self._dictionary.word_frequency[candidate],
+            reverse=True,
+        )[:limit]
         if word[:1].isupper():
             return [candidate.capitalize() for candidate in ordered]
         return ordered
@@ -68,7 +62,7 @@ _default_corrector: SpellingCorrector | None = None
 
 
 def get_default_corrector() -> SpellingCorrector:
-    """Devuelve la instancia compartida para evitar cargar dos veces los diccionarios."""
+    """Devuelve la instancia compartida para evitar cargar varias veces el diccionario."""
     global _default_corrector
     if _default_corrector is None:
         _default_corrector = SpellingCorrector()

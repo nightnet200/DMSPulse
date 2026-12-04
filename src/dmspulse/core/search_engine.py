@@ -55,7 +55,7 @@ class SearchEngine:
 
     def __init__(self, database: Database) -> None:
         self.database = database
-        self.database.initialize()
+        self.database.ensure_initialized()
 
     def search(
         self,

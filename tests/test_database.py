@@ -40,6 +40,21 @@ def test_initializes_schema_and_is_idempotent(tmp_path):
     assert "documents_fts" in tables
 
 
+def test_services_initialize_schema_only_once_per_connection(tmp_path):
+    from dmspulse.core.backup_manager import BackupManager
+    from dmspulse.core.document_manager import DocumentManager
+    from dmspulse.core.search_engine import SearchEngine
+
+    with Database(tmp_path / "dmspulse.db") as database:
+        statements = []
+        database.connection.set_trace_callback(statements.append)
+        DocumentManager(database)
+        SearchEngine(database)
+        BackupManager(database, tmp_path / "backups")
+        begins = [sql for sql in statements if sql.strip().upper() == "BEGIN IMMEDIATE;"]
+        assert len(begins) == 1
+
+
 def test_fts_tracks_insert_update_and_delete(tmp_path):
     with Database(tmp_path / "dmspulse.db") as database:
         database.initialize()

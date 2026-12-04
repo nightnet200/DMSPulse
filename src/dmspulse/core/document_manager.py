@@ -37,7 +37,7 @@ class DocumentManager:
 
     def __init__(self, database: Database) -> None:
         self.database = database
-        self.database.initialize()
+        self.database.ensure_initialized()
 
     def create(self, document: Document) -> Document:
         """Guarda un documento; las coincidencias nunca impiden guardarlo."""

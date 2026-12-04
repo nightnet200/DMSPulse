@@ -242,8 +242,9 @@ class InstallerWindow(QWidget):
             self,
             "Instalación completada",
             "DMSPulse se instaló correctamente.\n\n"
-            "La configuración y los documentos se guardan en la carpeta de datos local del usuario. "
-            "Al desinstalar podrás decidir si se conservan o se eliminan.",
+            "Los documentos y las copias se guardan en la carpeta de datos del usuario; "
+            "la configuración se guarda por separado. Al desinstalar podrás decidir "
+            "si conservas o eliminas cada una.",
         )
         if self.launch_after_install.isChecked():
             try:

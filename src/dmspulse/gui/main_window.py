@@ -9,19 +9,25 @@ import threading
 from dataclasses import replace
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
-from PySide6.QtGui import QIcon, QKeySequence, QShortcut
+from PySide6.QtCore import QByteArray, QEvent, QSettings, Qt, QTimer
+from PySide6.QtGui import QCursor, QGuiApplication, QIcon, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
     QApplication,
     QDialog,
     QFileDialog,
+    QHBoxLayout,
     QInputDialog,
+    QLabel,
     QMainWindow,
+    QMenuBar,
     QMessageBox,
+    QPushButton,
     QSplitter,
+    QVBoxLayout,
+    QWidget,
 )
 
-from dmspulse import APP_NAME, DISPLAY_VERSION
+from dmspulse import APP_NAME
 from dmspulse.core.backup_manager import BackupError, BackupManager
 from dmspulse.core.classifier import Classifier
 from dmspulse.core.clipboard_manager import ClipboardManager
@@ -29,7 +35,7 @@ from dmspulse.core.configuration import ConfigurationError, ConfigurationStore
 from dmspulse.core.database import Database
 from dmspulse.core.document_manager import DocumentManager
 from dmspulse.core.import_export import ImportExportError, ImportExportManager
-from dmspulse.core.paths import get_database_path
+from dmspulse.core.paths import get_data_directory, get_database_path
 from dmspulse.core.search_engine import SearchEngine, SearchFilters
 from dmspulse.gui.backup_manager_dialog import BackupManagerDialog
 from dmspulse.gui.document_editor import DocumentEditorDialog
@@ -43,6 +49,12 @@ from dmspulse.models import Document
 _STYLE = """
 QMainWindow, QWidget { background: #f5f7fb; color: #172033; font-family: 'Segoe UI'; font-size: 10pt; }
 #sidebar { background: #edf1f8; border-right: 1px solid #dfe5ef; }
+#windowTitleBar { background: #f5f7fb; border-bottom: 1px solid #dfe5ef; }
+#windowTitleLabel { font-weight: 600; color: #34415a; }
+QPushButton#windowControlButton { min-width: 36px; max-width: 36px; min-height: 28px; max-height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #34415a; font-size: 12pt; }
+QPushButton#windowControlButton:hover { background: #e5eaf2; }
+QPushButton#windowCloseButton:hover { background: #c42b1c; color: white; }
+QMenuBar { background: transparent; }
 #brand { font-size: 13pt; font-weight: 700; color: #2358c4; }
 #muted { color: #68758b; }
 #sectionTitle { font-size: 14pt; font-weight: 650; }
@@ -66,6 +78,12 @@ QSplitter::handle { background: #e4e9f1; width: 3px; }
 _DARK_STYLE = """
 QMainWindow, QWidget { background: #171b24; color: #e7ebf3; font-family: 'Segoe UI'; font-size: 10pt; }
 #sidebar { background: #202633; border-right: 1px solid #333d50; }
+#windowTitleBar { background: #171b24; border-bottom: 1px solid #333d50; }
+#windowTitleLabel { font-weight: 600; color: #d3d9e5; }
+QPushButton#windowControlButton { min-width: 36px; max-width: 36px; min-height: 28px; max-height: 28px; padding: 0; border: 0; border-radius: 4px; background: transparent; color: #d3d9e5; font-size: 12pt; }
+QPushButton#windowControlButton:hover { background: #34425c; }
+QPushButton#windowCloseButton:hover { background: #c42b1c; color: white; }
+QMenuBar { background: transparent; color: #e7ebf3; }
 #brand { font-size: 13pt; font-weight: 700; color: #8db4ff; }
 #muted { color: #a3aec2; }
 #sectionTitle { font-size: 14pt; font-weight: 650; }
@@ -85,10 +103,135 @@ QSplitter::handle { background: #343e50; width: 3px; }
 """
 
 
+class PinButton(QPushButton):
+    def __init__(self, parent=None) -> None:
+        super().__init__(parent)
+        self.setObjectName("windowControlButton")
+        self.setFixedSize(36, 28)
+        self.setToolTip("Fijar ventana siempre visible")
+        self.setAccessibleName("Fijar ventana siempre visible")
+        self._pinned = False
+
+    @property
+    def is_pinned(self) -> bool:
+        return self._pinned
+
+    def set_pinned(self, pinned: bool) -> None:
+        self._pinned = pinned
+        description = (
+            "Desfijar ventana" if pinned else "Fijar ventana siempre visible"
+        )
+        self.setToolTip(description)
+        self.setAccessibleName(description)
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.translate(self.width() / 2, self.height() / 2)
+        painter.rotate(0 if self._pinned else -45)
+        color = (
+            self.palette().highlight().color()
+            if self._pinned
+            else self.palette().text().color()
+        )
+        painter.setPen(
+            QPen(
+                color,
+                2.2,
+                Qt.PenStyle.SolidLine,
+                Qt.PenCapStyle.RoundCap,
+                Qt.PenJoinStyle.RoundJoin,
+            )
+        )
+        painter.setBrush(color)
+        painter.drawEllipse(0, -7, 5, 5)
+        painter.drawLine(2, -2, 2, 5)
+        painter.drawLine(-3, 0, 7, 0)
+        painter.drawLine(2, 5, 2, 11)
+
+
+class WindowTitleBar(QWidget):
+    def __init__(self, title: str, window: QMainWindow) -> None:
+        super().__init__(window)
+        self._window = window
+        self.setObjectName("windowTitleBar")
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(8, 4, 6, 0)
+        layout.setSpacing(0)
+
+        title_row = QWidget(self)
+        title_layout = QHBoxLayout(title_row)
+        title_layout.setContentsMargins(4, 0, 0, 2)
+        title_layout.setSpacing(2)
+        self.title_label = QLabel(title, title_row)
+        self.title_label.setObjectName("windowTitleLabel")
+        self.title_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        title_layout.addWidget(self.title_label, 1)
+
+        self.pin_button = PinButton(title_row)
+        self.pin_button.clicked.connect(window._toggle_always_on_top)
+        title_layout.addWidget(self.pin_button)
+
+        self.minimize_button = self._make_button("—", "Minimizar")
+        self.minimize_button.clicked.connect(window.showMinimized)
+        title_layout.addWidget(self.minimize_button)
+
+        self.maximize_button = self._make_button("□", "Maximizar")
+        self.maximize_button.clicked.connect(self._toggle_maximize)
+        title_layout.addWidget(self.maximize_button)
+
+        self.close_button = self._make_button("×", "Cerrar")
+        self.close_button.setObjectName("windowCloseButton")
+        self.close_button.clicked.connect(window.close)
+        title_layout.addWidget(self.close_button)
+
+        layout.addWidget(title_row)
+        self.menu_bar = QMenuBar(self)
+        layout.addWidget(self.menu_bar)
+
+    @staticmethod
+    def _make_button(text: str, description: str) -> QPushButton:
+        button = QPushButton(text)
+        button.setObjectName("windowControlButton")
+        button.setFixedSize(36, 28)
+        button.setToolTip(description)
+        button.setAccessibleName(description)
+        return button
+
+    def _toggle_maximize(self) -> None:
+        if self._window.isMaximized():
+            self._window.showNormal()
+        else:
+            self._window.showMaximized()
+        self._update_maximize_button()
+
+    def _update_maximize_button(self) -> None:
+        maximized = self._window.isMaximized()
+        self.maximize_button.setText("❐" if maximized else "□")
+        self.maximize_button.setToolTip("Restaurar" if maximized else "Maximizar")
+        self.maximize_button.setAccessibleName(self.maximize_button.toolTip())
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            handle = self._window.windowHandle()
+            if handle is not None:
+                handle.startSystemMove()
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._toggle_maximize()
+        super().mouseDoubleClickEvent(event)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self.setWindowTitle(f"DMSPulse — Biblioteca técnica v{DISPLAY_VERSION}")
+        self.setWindowFlag(Qt.WindowType.FramelessWindowHint)
+        self.setWindowTitle(APP_NAME)
         icon_path = self._resource_path("resources/icons/dmspulse.ico")
         application_icon = QIcon(str(icon_path))
         self.setWindowIcon(application_icon)
@@ -98,6 +241,8 @@ class MainWindow(QMainWindow):
         self.setMinimumSize(1100, 680)
         self.resize(1440, 900)
         self.setStyleSheet(_STYLE)
+        self.title_bar = WindowTitleBar(self.windowTitle(), self)
+        self.setMenuWidget(self.title_bar)
 
         self.configuration = ConfigurationStore()
         self.settings = self.configuration.load("settings.json")
@@ -123,7 +268,7 @@ class MainWindow(QMainWindow):
         self._active_page = "Inicio"
         self._current_filters = SearchFilters()
         self._tag_filter: str | None = None
-        self._apply_theme(self.settings.get("theme", "system"))
+        self._apply_theme(self.settings.get("theme", "dark"))
 
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setChildrenCollapsible(False)
@@ -151,6 +296,9 @@ class MainWindow(QMainWindow):
         self.document_viewer.restoreRequested.connect(self._restore_selected)
         self.document_viewer.favoriteChanged.connect(self._set_favorite)
         self._build_menu()
+        application = QApplication.instance()
+        if application is not None:
+            application.installEventFilter(self)
 
         self._new_shortcut = QShortcut(QKeySequence("Ctrl+N"), self)
         self._new_shortcut.activated.connect(self._create_document)
@@ -190,8 +338,11 @@ class MainWindow(QMainWindow):
         if accepted:
             index = self.search_panel.category_filter.findData(counts[labels.index(label)][0])
             self._active_page = "Todos los documentos"
-            self.search_panel.category_filter.setCurrentIndex(max(index, 0))
-            self._search()
+            index = max(index, 0)
+            if self.search_panel.category_filter.currentIndex() == index:
+                self._search()
+            else:
+                self.search_panel.category_filter.setCurrentIndex(index)
 
     def _choose_tag(self) -> None:
         counts = self.search_engine.tag_counts()
@@ -270,7 +421,7 @@ class MainWindow(QMainWindow):
 
         self.settings = settings
         self._configured_data_directory = data_directory
-        self._apply_theme(settings.get("theme", "system"))
+        self._apply_theme(settings.get("theme", "dark"))
         self.search_panel.set_debounce_ms(int(settings.get("search_debounce_ms", 180)))
         self.search_panel.set_compact_mode(bool(settings.get("compact_mode", False)))
         self._search()
@@ -303,6 +454,8 @@ class MainWindow(QMainWindow):
             limit=int(self.settings.get("results_page_size", 50)),
         )
         self.search_panel.populate(response)
+        if not response.results:
+            self.document_viewer.set_document(None)
         self.statusBar().showMessage(f"{response.total:,} documentos encontrados")
 
     def _record_search(self, query: str, _unused_count: int) -> None:
@@ -402,7 +555,7 @@ class MainWindow(QMainWindow):
         self.sidebar._select("Todos los documentos")
 
     def _build_menu(self) -> None:
-        file_menu = self.menuBar().addMenu("Archivo")
+        file_menu = self.title_bar.menu_bar.addMenu("Archivo")
         file_menu.addAction("Importar…", self._import_documents)
         file_menu.addAction("Exportar resultados…", self._export_results)
         file_menu.addSeparator()
@@ -410,8 +563,53 @@ class MainWindow(QMainWindow):
         file_menu.addAction("Crear copia de seguridad ahora", self._create_backup)
         file_menu.addAction("Restaurar copia de seguridad…", self._restore_backup)
 
-        about_menu = self.menuBar().addMenu("About")
-        about_menu.addAction(f"Acerca de {APP_NAME}", self._show_about)
+        self.title_bar.menu_bar.addAction("About", self._show_about)
+
+    def menuBar(self) -> QMenuBar:
+        return self.title_bar.menu_bar
+
+    def _toggle_always_on_top(self) -> None:
+        pinned = not self.title_bar.pin_button.is_pinned
+        was_visible = self.isVisible()
+        was_maximized = self.isMaximized()
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, pinned)
+        self.title_bar.pin_button.set_pinned(pinned)
+        if was_visible:
+            self.show()
+            if was_maximized:
+                self.showMaximized()
+
+    def eventFilter(self, watched, event) -> bool:
+        if (
+            event.type() != QEvent.Type.MouseButtonPress
+            or event.button() != Qt.MouseButton.LeftButton
+            or self.isMaximized()
+        ):
+            return super().eventFilter(watched, event)
+        if not isinstance(watched, QWidget) or watched.window() is not self:
+            return super().eventFilter(watched, event)
+
+        point = event.globalPosition().toPoint()
+        bounds = self.frameGeometry()
+        margin = 6
+        left = point.x() < bounds.left() + margin
+        right = point.x() >= bounds.right() - margin
+        top = point.y() < bounds.top() + margin
+        bottom = point.y() >= bounds.bottom() - margin
+        edges = Qt.Edge(0)
+        if left:
+            edges |= Qt.Edge.LeftEdge
+        elif right:
+            edges |= Qt.Edge.RightEdge
+        if top:
+            edges |= Qt.Edge.TopEdge
+        elif bottom:
+            edges |= Qt.Edge.BottomEdge
+        if edges:
+            handle = self.windowHandle()
+            if handle is not None and handle.startSystemResize(edges):
+                return True
+        return super().eventFilter(watched, event)
 
     def _show_about(self) -> None:
         description = (
@@ -585,14 +783,47 @@ class MainWindow(QMainWindow):
         return bundle_root / relative_path
 
     def closeEvent(self, event) -> None:
+        self.save_window_geometry()
+        application = QApplication.instance()
+        if application is not None:
+            application.removeEventFilter(self)
         self.database.close()
         super().closeEvent(event)
 
+    @staticmethod
+    def _window_state_store() -> QSettings:
+        return QSettings(
+            str(get_data_directory() / "window_state.ini"), QSettings.Format.IniFormat
+        )
+
+    def save_window_geometry(self) -> None:
+        store = self._window_state_store()
+        store.setValue("geometry", self.saveGeometry())
+        store.sync()
+
+    def restore_window_geometry(self) -> bool:
+        geometry = self._window_state_store().value("geometry")
+        return isinstance(geometry, QByteArray) and self.restoreGeometry(geometry)
+
 
 def run() -> int:
+    if sys.platform == "win32":
+        import ctypes
+
+        result = ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            "DMSPulse.DMSPulse.1"
+        )
+        if result != 0:
+            logging.getLogger(__name__).warning(
+                "No se pudo establecer la identidad de la barra de tareas: %s", result
+            )
     app = QApplication.instance() or QApplication(sys.argv)
     app.setApplicationName(APP_NAME)
     app.setWindowIcon(QIcon(str(MainWindow._resource_path("resources/icons/dmspulse.ico"))))
     window = MainWindow()
+    if not window.restore_window_geometry():
+        screen = QGuiApplication.screenAt(QCursor.pos()) or QGuiApplication.primaryScreen()
+        if screen is not None:
+            window.move(screen.availableGeometry().center() - window.rect().center())
     window.show()
     return app.exec()

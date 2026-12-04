@@ -2,13 +2,20 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Signal
+from PySide6.QtGui import QTextDocument
+from PySide6.QtPrintSupport import QPrintDialog, QPrinter
 from PySide6.QtWidgets import (
     QCheckBox,
+    QDialog,
+    QFileDialog,
     QFrame,
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
@@ -58,17 +65,26 @@ class DocumentViewer(QFrame):
         self.scroll.setWidget(self.content)
         outer.addWidget(self.scroll, 1)
 
+        output_actions = QHBoxLayout()
         actions = QHBoxLayout()
         self.copy_all_button = QPushButton("Copiar documento")
+        self.print_button = QPushButton("Imprimir")
+        self.pdf_button = QPushButton("Exportar PDF")
         self.edit_button = QPushButton("Editar")
         self.delete_button = QPushButton("Eliminar")
         self.restore_button = QPushButton("Restaurar")
         self.restore_button.setVisible(False)
         self.copy_all_button.clicked.connect(self._copy_all)
+        self.print_button.clicked.connect(self._print_document)
+        self.pdf_button.clicked.connect(self._export_pdf)
         self.edit_button.clicked.connect(self.editRequested)
         self.delete_button.clicked.connect(self.deleteRequested)
         self.restore_button.clicked.connect(self.restoreRequested)
-        actions.addWidget(self.copy_all_button)
+        output_actions.addWidget(self.copy_all_button)
+        output_actions.addWidget(self.print_button)
+        output_actions.addWidget(self.pdf_button)
+        output_actions.addStretch(1)
+        outer.addLayout(output_actions)
         actions.addStretch(1)
         actions.addWidget(self.restore_button)
         actions.addWidget(self.edit_button)
@@ -77,6 +93,8 @@ class DocumentViewer(QFrame):
         self.set_document(None)
 
     def set_document(self, document: Document | None) -> None:
+        if hasattr(self, "_document") and self._document == document:
+            return
         self._document = document
         while self.content_layout.count():
             item = self.content_layout.takeAt(0)
@@ -119,16 +137,7 @@ class DocumentViewer(QFrame):
             tag_label.setWordWrap(True)
             self.content_layout.addWidget(tag_label)
 
-        for field_name, caption in self._CONTENT_FIELDS:
-            value = getattr(document, field_name)
-            if field_name == "response" and document.content_type == "solution":
-                value = "\n\n".join(dict.fromkeys(
-                    part for part in (document.response, document.solution) if part
-                ))
-            elif field_name == "solution" and document.content_type == "solution":
-                continue
-            if not value:
-                continue
+        for caption, value in self._content_sections(document):
             group = QGroupBox(caption)
             group_layout = QVBoxLayout(group)
             editor = QPlainTextEdit(value)
@@ -147,18 +156,18 @@ class DocumentViewer(QFrame):
         for widget in (
             self.favorite_button,
             self.copy_all_button,
+            self.print_button,
+            self.pdf_button,
             self.edit_button,
             self.delete_button,
             self.restore_button,
         ):
             widget.setEnabled(enabled)
 
-    def _copy_all(self) -> None:
-        if self._document is None:
-            return
-        document = self._document
-        parts = [f"# {document.title}", f"Categoría: {document.category}"]
-        for field_name, caption in self._CONTENT_FIELDS:
+    @classmethod
+    def _content_sections(cls, document: Document) -> list[tuple[str, str]]:
+        sections = []
+        for field_name, caption in cls._CONTENT_FIELDS:
             value = getattr(document, field_name)
             if field_name == "response" and document.content_type == "solution":
                 value = "\n\n".join(dict.fromkeys(
@@ -167,5 +176,88 @@ class DocumentViewer(QFrame):
             elif field_name == "solution" and document.content_type == "solution":
                 continue
             if value:
-                parts.extend((f"## {caption}", value))
+                sections.append((caption, value))
+        return sections
+
+    def _copy_all(self) -> None:
+        if self._document is None:
+            return
+        document = self._document
+        parts = [f"# {document.title}", f"Categoría: {document.category}"]
+        for caption, value in self._content_sections(document):
+            parts.extend((f"## {caption}", value))
         self.copyRequested.emit("\n\n".join(parts))
+
+    def _printable_document(self) -> QTextDocument:
+        document = self._document
+        if document is None:
+            raise ValueError("No hay ningún documento seleccionado.")
+        metadata = (
+            ("Categoría", document.category),
+            ("Tipo", document.content_type),
+            ("Subcategoría", document.subcategory),
+            ("Aplicación", document.application),
+            ("Sistema operativo", document.operating_system),
+            ("Tecnologías", ", ".join(document.technologies)),
+            ("Etiquetas", ", ".join(document.tags)),
+            ("Palabras clave", ", ".join(document.keywords)),
+            ("Valoración", f"{document.rating}/5"),
+            ("Validado", "Sí" if document.validated else "No"),
+            ("Favorito", "Sí" if document.is_favorite else "No"),
+            ("Creado", document.created_at),
+            ("Actualizado", document.updated_at),
+        )
+        parts = [document.title]
+        parts.extend(
+            f"{label}: {value}"
+            for label, value in metadata
+            if value
+        )
+        for caption, value in self._content_sections(document):
+            parts.extend((caption, value))
+        printable = QTextDocument()
+        printable.setPlainText("\n\n".join(parts))
+        return printable
+
+    def _print_document(self) -> None:
+        if self._document is None:
+            return
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        dialog = QPrintDialog(printer, self)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        self._printable_document().print_(printer)
+        if printer.printerState() == QPrinter.PrinterState.Error:
+            QMessageBox.warning(self, "Error de impresión", "No se pudo imprimir el documento.")
+
+    def _export_pdf(self) -> None:
+        if self._document is None:
+            return
+        filename, _ = QFileDialog.getSaveFileName(
+            self, "Exportar documento a PDF", "", "PDF (*.pdf)"
+        )
+        if not filename:
+            return
+        if not filename.lower().endswith(".pdf"):
+            filename += ".pdf"
+            if Path(filename).exists():
+                answer = QMessageBox.question(
+                    self,
+                    "Reemplazar archivo",
+                    f"El archivo {filename} ya existe. ¿Quieres reemplazarlo?",
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                    QMessageBox.StandardButton.No,
+                )
+                if answer != QMessageBox.StandardButton.Yes:
+                    return
+        printer = QPrinter(QPrinter.PrinterMode.HighResolution)
+        printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+        printer.setOutputFileName(filename)
+        self._printable_document().print_(printer)
+        try:
+            file_created = Path(filename).is_file() and Path(filename).stat().st_size > 0
+        except OSError as error:
+            QMessageBox.warning(self, "Error al exportar", str(error))
+            return
+        if printer.printerState() == QPrinter.PrinterState.Error or not file_created:
+            QMessageBox.warning(self, "Error al exportar", "No se pudo crear el archivo PDF.")

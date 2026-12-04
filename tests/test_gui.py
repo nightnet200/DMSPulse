@@ -1,13 +1,18 @@
 import os
+from pathlib import Path
 
 import pytest
 
 pytest.importorskip("PySide6")
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QGroupBox, QMessageBox  # noqa: E402
+from PySide6.QtCore import Qt  # noqa: E402
+from PySide6.QtGui import QFontDatabase  # noqa: E402
+from PySide6.QtPdf import QPdfDocument  # noqa: E402
+from PySide6.QtPrintSupport import QPrinter  # noqa: E402
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QGroupBox, QMessageBox  # noqa: E402
 
-from dmspulse import APP_NAME, DISPLAY_VERSION  # noqa: E402
+from dmspulse import APP_NAME  # noqa: E402
 from dmspulse.gui.document_editor import DocumentEditorDialog  # noqa: E402
 from dmspulse.gui.main_window import MainWindow  # noqa: E402
 from dmspulse.gui.quick_capture import QuickCaptureDialog  # noqa: E402
@@ -39,11 +44,143 @@ def test_window_has_three_resizable_panels(window):
     assert "Respuestas" not in window.sidebar._buttons
 
 
+def test_window_geometry_is_restored_after_close(application, tmp_path, monkeypatch):
+    monkeypatch.setenv("DMSPULSE_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(MainWindow, "_schedule_backup_if_due", lambda self: None)
+    first = MainWindow()
+    assert not first.restore_window_geometry()
+    first.setGeometry(137, 91, 1200, 760)
+    saved = first.saveGeometry()
+    first.close()
+
+    second = MainWindow()
+    assert second._window_state_store().value("geometry") == saved
+    assert second.restore_window_geometry()
+    second.close()
+
+
+def test_pin_button_toggles_always_on_top_and_indicator(window):
+    pin_button = window.title_bar.pin_button
+    always_on_top = Qt.WindowType.WindowStaysOnTopHint
+
+    assert not pin_button.is_pinned
+    assert not window.windowFlags() & always_on_top
+    assert pin_button.toolTip() == "Fijar ventana siempre visible"
+
+    pin_button.click()
+
+    assert pin_button.is_pinned
+    assert window.windowFlags() & always_on_top
+    assert pin_button.toolTip() == "Desfijar ventana"
+
+    pin_button.click()
+
+    assert not pin_button.is_pinned
+    assert not window.windowFlags() & always_on_top
+    assert pin_button.toolTip() == "Fijar ventana siempre visible"
+
+
+def test_document_actions_follow_selection_and_refresh(window):
+    viewer = window.document_viewer
+    assert not viewer.print_button.isEnabled()
+    assert not viewer.pdf_button.isEnabled()
+    document = Document(title="Documento de prueba", response="Respuesta")
+    window._save_new_document(document)
+    assert viewer.print_button.isEnabled()
+    assert viewer.pdf_button.isEnabled()
+    group = viewer.content.findChild(QGroupBox)
+    window._search()
+    assert viewer.content.findChild(QGroupBox) is group
+    window.search_panel.set_query("sinresultadosimposible")
+    window._search()
+    assert not viewer.print_button.isEnabled()
+    assert not viewer.pdf_button.isEnabled()
+
+
+def test_export_and_print_selected_document_to_pdf(window, tmp_path, monkeypatch):
+    if not QFontDatabase.families() and os.name == "nt":
+        QFontDatabase.addApplicationFont(str(Path(os.environ["WINDIR"]) / "Fonts" / "segoeui.ttf"))
+    document = Document(
+        title="Prueba <segura>",
+        content_type="solution",
+        problem="Problema con acentos",
+        response=(
+            "Respuesta actual\n    código  con  espacios\n"
+            + "\n".join(f"Línea de prueba {index}" for index in range(120))
+            + "\nMarcador final"
+        ),
+        solution="Pasos adicionales",
+        tags=["etiqueta"],
+    )
+    window._save_new_document(document)
+    viewer = window.document_viewer
+    assert "    código  con  espacios" in viewer._printable_document().toPlainText()
+    export_path = tmp_path / "exportado.pdf"
+    monkeypatch.setattr(
+        QFileDialog, "getSaveFileName", lambda *args: (str(export_path), "PDF (*.pdf)")
+    )
+    viewer.pdf_button.click()
+
+    print_path = tmp_path / "impreso.pdf"
+
+    class AcceptedPrintDialog:
+        def __init__(self, printer, parent):
+            printer.setOutputFormat(QPrinter.OutputFormat.PdfFormat)
+            printer.setOutputFileName(str(print_path))
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+    monkeypatch.setattr("dmspulse.gui.document_viewer.QPrintDialog", AcceptedPrintDialog)
+    viewer.print_button.click()
+
+    for path in (export_path, print_path):
+        pdf = QPdfDocument()
+        assert pdf.load(str(path)) == QPdfDocument.Error.None_
+        assert pdf.pageCount() > 1
+        text = "\n".join(pdf.getAllText(page).text() for page in range(pdf.pageCount()))
+        assert "Prueba <segura>" in text
+        assert "Problema con acentos" in text
+        assert "Respuesta actual" in text
+        assert "Pasos adicionales" in text
+        assert "Marcador final" in text
+        assert "etiqueta" in text
+        pdf.close()
+
+
+def test_pdf_export_reports_invalid_destination(window, tmp_path, monkeypatch):
+    window._save_new_document(Document(title="Documento"))
+    monkeypatch.setattr(
+        QFileDialog,
+        "getSaveFileName",
+        lambda *args: (str(tmp_path / "inexistente" / "documento.pdf"), "PDF (*.pdf)"),
+    )
+    warnings = []
+    monkeypatch.setattr(QMessageBox, "warning", lambda *args: warnings.append(args))
+    window.document_viewer.pdf_button.click()
+    assert warnings and warnings[0][1] == "Error al exportar"
+
+
+def test_pdf_export_confirms_existing_file_when_adding_extension(window, tmp_path, monkeypatch):
+    window._save_new_document(Document(title="Documento"))
+    target = tmp_path / "documento.pdf"
+    target.write_bytes(b"contenido anterior")
+    monkeypatch.setattr(
+        QFileDialog,
+        "getSaveFileName",
+        lambda *args: (str(target.with_suffix("")), "PDF (*.pdf)"),
+    )
+    monkeypatch.setattr(QMessageBox, "question", lambda *args: QMessageBox.StandardButton.No)
+    window.document_viewer.pdf_button.click()
+    assert target.read_bytes() == b"contenido anterior"
+
+
 def test_about_menu_shows_application_description_and_version(window, monkeypatch):
     menus = window.menuBar().actions()
     assert [action.text() for action in menus] == ["Archivo", "About"]
-    assert window.windowTitle().endswith(f"v{DISPLAY_VERSION}")
-    assert APP_NAME.endswith("v1.0")
+    assert window.windowTitle() == APP_NAME
+    assert window.title_bar.title_label.text() == APP_NAME
+    assert APP_NAME.endswith("v2.0")
     brand_row = window.sidebar.layout().itemAt(0).layout()
     assert brand_row.itemAt(0).widget().pixmap().isNull() is False
     assert brand_row.itemAt(1).widget().text() == "Biblioteca Técnica"
@@ -55,7 +192,10 @@ def test_about_menu_shows_application_description_and_version(window, monkeypatc
         "about",
         lambda parent, title, text: displayed.update(title=title, text=text),
     )
-    window.menuBar().actions()[1].menu().actions()[0].trigger()
+    # About es una acción directa, sin submenú intermedio.
+    about_action = window.menuBar().actions()[1]
+    assert about_action.menu() is None
+    about_action.trigger()
 
     assert displayed["title"].endswith(APP_NAME)
     assert APP_NAME in displayed["text"]

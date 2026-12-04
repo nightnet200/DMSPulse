@@ -5,13 +5,13 @@ import pytest
 from dmspulse.core.spelling import SpellingCorrector
 
 
-def test_spelling_corrector_supports_spanish_and_english():
+def test_spelling_corrector_uses_spanish_dictionary():
     corrector = SpellingCorrector()
 
     assert not corrector.is_misspelled("servidor")
-    assert not corrector.is_misspelled("server")
+    assert corrector.is_misspelled("server")
     assert corrector.suggestions("holaa")[0] == "hola"
-    assert corrector.suggestions("pythno")[0] == "python"
+    assert "python" not in corrector.suggestions("pythno")
 
 
 def test_spelling_corrector_skips_technical_identifiers_and_acronyms():
@@ -30,6 +30,7 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QApplication  # noqa: E402
 from PySide6.QtGui import QTextCharFormat  # noqa: E402
+from PySide6.QtTest import QTest  # noqa: E402
 
 from dmspulse.gui.spell_check_text_edit import SpellCheckTextEdit  # noqa: E402
 
@@ -54,6 +55,14 @@ def test_text_editor_underlines_typos_and_can_ignore_them(qapp):
 
     editor._ignore_word("holaa")
     assert editor.extraSelections() == []
+    editor.close()
+
+
+def test_text_editor_checks_automatically_while_typing(qapp):
+    editor = SpellCheckTextEdit(corrector=SpellingCorrector())
+    QTest.keyClicks(editor, "holaa")
+    QTest.qWait(250)
+    assert [selection.cursor.selectedText() for selection in editor.extraSelections()] == ["holaa"]
     editor.close()
 
 

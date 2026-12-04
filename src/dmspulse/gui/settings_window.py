@@ -33,7 +33,7 @@ class SettingsDialog(QDialog):
         form = QFormLayout()
         self.theme_input = QComboBox()
         self.theme_input.addItems(("system", "light", "dark"))
-        self.theme_input.setCurrentText(str(settings.get("theme", "system")))
+        self.theme_input.setCurrentText(str(settings.get("theme", "dark")))
         self.results_page_size_input = self._spinbox(1, 1000, int(settings.get("results_page_size", 50)))
         self.search_debounce_input = self._spinbox(0, 5000, int(settings.get("search_debounce_ms", 180)))
         self.backup_interval_input = self._spinbox(0, 365, int(settings.get("backup_interval_days", 7)))

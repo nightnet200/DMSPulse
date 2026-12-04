@@ -129,6 +129,7 @@ class Database:
             isolation_level=None,
         )
         self.connection.row_factory = sqlite3.Row
+        self._initialized = False
         self.connection.execute("PRAGMA foreign_keys = ON")
         self.connection.execute("PRAGMA busy_timeout = 5000")
         self.connection.execute("PRAGMA journal_mode = WAL")
@@ -148,6 +149,12 @@ class Database:
             if self.connection.in_transaction:
                 self.connection.rollback()
             raise
+        self._initialized = True
+
+    def ensure_initialized(self) -> None:
+        """Inicializa una vez por conexión al construir los servicios."""
+        if not self._initialized:
+            self.initialize()
 
     @contextmanager
     def transaction(self) -> Iterator[sqlite3.Connection]:
