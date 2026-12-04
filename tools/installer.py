@@ -113,6 +113,7 @@ def register_uninstaller(install_directory: Path) -> None:
             "DisplayVersion": (APP_VERSION, winreg.REG_SZ),
             "Publisher": ("DMSPulse", winreg.REG_SZ),
             "InstallLocation": (str(install_directory), winreg.REG_SZ),
+            "DisplayIcon": (f'"{install_directory / f"{APP_NAME}.exe"}",0', winreg.REG_SZ),
             "UninstallString": (command, winreg.REG_SZ),
             "NoModify": (1, winreg.REG_DWORD),
             "NoRepair": (1, winreg.REG_DWORD),

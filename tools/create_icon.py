@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import struct
-import sys
 from pathlib import Path
 
 from PySide6.QtCore import QByteArray, QBuffer, QIODevice, QSize, Qt
@@ -11,39 +10,36 @@ from PySide6.QtGui import QImage, QPainter
 from PySide6.QtSvg import QSvgRenderer
 
 
-def create_icon(svg_path: Path, ico_path: Path, size: int = 256) -> None:
+def create_icon(svg_path: Path, ico_path: Path) -> None:
     renderer = QSvgRenderer(str(svg_path))
     if not renderer.isValid():
         raise ValueError(f"SVG inválido: {svg_path}")
 
-    image = QImage(QSize(size, size), QImage.Format.Format_ARGB32_Premultiplied)
-    image.fill(Qt.GlobalColor.transparent)
-    painter = QPainter(image)
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    renderer.render(painter)
-    painter.end()
+    sizes = (16, 24, 32, 48, 64, 128, 256)
+    images = []
+    for size in sizes:
+        image = QImage(QSize(size, size), QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        renderer.render(painter)
+        painter.end()
 
-    png_bytes = QByteArray()
-    buffer = QBuffer(png_bytes)
-    if not buffer.open(QIODevice.OpenModeFlag.WriteOnly) or not image.save(buffer, "PNG"):
-        raise OSError("No se pudo rasterizar el icono transparente.")
-    png = bytes(png_bytes)
+        png_bytes = QByteArray()
+        buffer = QBuffer(png_bytes)
+        if not buffer.open(QIODevice.OpenModeFlag.WriteOnly) or not image.save(buffer, "PNG"):  # type: ignore[arg-type]
+            raise OSError("No se pudo rasterizar el icono transparente.")
+        images.append(png_bytes.data())
+
+    offset = 6 + 16 * len(images)
+    entries = []
+    for size, png in zip(sizes, images):
+        dimension = 0 if size == 256 else size
+        entries.append(struct.pack("<BBBBHHII", dimension, dimension, 0, 0, 1, 32, len(png), offset))
+        offset += len(png)
 
     ico_path.parent.mkdir(parents=True, exist_ok=True)
-    entry_offset = 6 + 16
-    header = struct.pack("<HHH", 0, 1, 1)
-    entry = struct.pack(
-        "<BBBBHHII",
-        0 if size >= 256 else size,
-        0 if size >= 256 else size,
-        0,
-        0,
-        1,
-        32,
-        len(png),
-        entry_offset,
-    )
-    ico_path.write_bytes(header + entry + png)
+    ico_path.write_bytes(struct.pack("<HHH", 0, 1, len(images)) + b"".join(entries + images))
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QItemSelectionModel, Qt
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QDialog,
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from dmspulse import APP_NAME
 from dmspulse.core.backup_manager import BackupManager
+from dmspulse.core.email_sharing import EmailSharingError, open_email_composer
 
 
 class BackupManagerDialog(QDialog):
@@ -34,6 +35,7 @@ class BackupManagerDialog(QDialog):
         self.backup_manager = backup_manager
         self.retention_count = retention_count
         self._selected_backup: Path | None = None
+        self._selected_backups: list[Path] = []
 
         layout = QVBoxLayout(self)
         heading = QLabel("Administrar copias de seguridad")
@@ -45,21 +47,23 @@ class BackupManagerDialog(QDialog):
         layout.addWidget(self.location_label)
 
         self.backup_list = QListWidget()
-        self.backup_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.backup_list.currentItemChanged.connect(self._selection_changed)
+        self.backup_list.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.backup_list.itemSelectionChanged.connect(self._selection_changed)
         layout.addWidget(self.backup_list, 1)
 
         actions = QHBoxLayout()
-        self.create_button = QPushButton("Crear copia ahora")
+        self.create_button = QPushButton("Crear Copia")
         self.create_button.clicked.connect(self._create_backup)
-        self.restore_button = QPushButton("Restaurar seleccionada…")
+        self.restore_button = QPushButton("Restaurar")
         self.restore_button.clicked.connect(self._restore_backup)
-        self.delete_button = QPushButton("Eliminar seleccionada")
+        self.delete_button = QPushButton("Eliminar")
         self.delete_button.clicked.connect(self._delete_backup)
-        self.rename_button = QPushButton("Renombrar…")
+        self.rename_button = QPushButton("Renombrar")
         self.rename_button.clicked.connect(self._rename_backup)
-        self.export_button = QPushButton("Exportar…")
+        self.export_button = QPushButton("Exportar")
         self.export_button.clicked.connect(self._export_backup)
+        self.share_button = QPushButton("Compartir por Correo")
+        self.share_button.clicked.connect(self._share_by_email)
         actions.addWidget(self.create_button)
         actions.addStretch(1)
         actions.addWidget(self.restore_button)
@@ -67,15 +71,21 @@ class BackupManagerDialog(QDialog):
         actions.addWidget(self.export_button)
         actions.addWidget(self.delete_button)
         layout.addLayout(actions)
+        share_actions = QHBoxLayout()
+        share_actions.addStretch(1)
+        share_actions.addWidget(self.share_button)
+        layout.addLayout(share_actions)
 
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.button(QDialogButtonBox.StandardButton.Close).setText("Cerrar")
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
         layout.addWidget(buttons)
         self._refresh()
 
     def _refresh(self) -> None:
-        selected = self._selected_backup
+        selected = set(self._selected_backups)
+        current = self._selected_backup
         self.backup_list.clear()
         for path in self.backup_manager.list_backups():
             info = path.stat()
@@ -85,21 +95,33 @@ class BackupManagerDialog(QDialog):
             item.setData(Qt.ItemDataRole.UserRole, str(path))
             item.setToolTip(str(path))
             self.backup_list.addItem(item)
-            if selected and path == selected:
-                self.backup_list.setCurrentItem(item)
-        self._selection_changed(self.backup_list.currentItem())
+            if path in selected:
+                item.setSelected(True)
+                if path == current:
+                    self.backup_list.setCurrentItem(
+                        item, QItemSelectionModel.SelectionFlag.NoUpdate
+                    )
+        self._selection_changed()
         if self.backup_list.count() == 0:
             self.backup_list.addItem("Todavía no hay copias de seguridad.")
             self.backup_list.item(0).setFlags(Qt.ItemFlag.NoItemFlags)
 
-    def _selection_changed(self, current, _previous=None) -> None:
-        value = current.data(Qt.ItemDataRole.UserRole) if current else None
-        self._selected_backup = Path(value) if value else None
-        selected = self._selected_backup is not None
-        self.restore_button.setEnabled(selected)
-        self.delete_button.setEnabled(selected)
-        self.rename_button.setEnabled(selected)
-        self.export_button.setEnabled(selected)
+    def _selection_changed(self) -> None:
+        self._selected_backups = [
+            Path(item.data(Qt.ItemDataRole.UserRole))
+            for item in self.backup_list.selectedItems()
+            if item.data(Qt.ItemDataRole.UserRole)
+        ]
+        self._selected_backup = (
+            self._selected_backups[0] if len(self._selected_backups) == 1 else None
+        )
+        has_selection = bool(self._selected_backups)
+        single_selection = len(self._selected_backups) == 1
+        self.restore_button.setEnabled(single_selection)
+        self.delete_button.setEnabled(has_selection)
+        self.rename_button.setEnabled(single_selection)
+        self.export_button.setEnabled(single_selection)
+        self.share_button.setEnabled(has_selection)
 
     def _create_backup(self) -> None:
         try:
@@ -108,6 +130,7 @@ class BackupManagerDialog(QDialog):
             QMessageBox.critical(self, "No se pudo crear la copia", str(error))
             return
         self._selected_backup = path
+        self._selected_backups = [path]
         self._refresh()
         QMessageBox.information(self, "Copia creada", f"La copia se creó correctamente:\n{path}")
 
@@ -137,25 +160,38 @@ class BackupManagerDialog(QDialog):
         self.accept()
 
     def _delete_backup(self) -> None:
-        path = self._selected_backup
-        if path is None:
+        paths = list(self._selected_backups)
+        if not paths:
             return
+        filenames = "\n".join(path.name for path in paths)
         answer = QMessageBox.question(
             self,
-            "Eliminar copia",
-            f"¿Eliminar permanentemente la copia seleccionada?\n\n{path.name}",
+            "Eliminar copias" if len(paths) > 1 else "Eliminar copia",
+            (
+                "¿Eliminar permanentemente las copias seleccionadas?"
+                if len(paths) > 1
+                else "¿Eliminar permanentemente la copia seleccionada?"
+            )
+            + f"\n\n{filenames}",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        try:
-            self.backup_manager.delete_backup(path)
-        except (OSError, RuntimeError) as error:
-            QMessageBox.critical(self, "No se pudo eliminar la copia", str(error))
-            return
-        self._selected_backup = None
+        failures = []
+        for path in paths:
+            try:
+                self.backup_manager.delete_backup(path)
+            except (OSError, RuntimeError) as error:
+                failures.append(f"{path.name}: {error}")
+        self._selected_backups = []
         self._refresh()
+        if failures:
+            QMessageBox.warning(
+                self,
+                "No se pudieron eliminar todas las copias",
+                "\n".join(failures),
+            )
 
     def _rename_backup(self) -> None:
         if self._selected_backup is None:
@@ -180,3 +216,18 @@ class BackupManagerDialog(QDialog):
             QMessageBox.information(self, "Copia exportada", str(target))
         except (OSError, RuntimeError) as error:
             QMessageBox.warning(self, "No se pudo exportar", str(error))
+
+    def _share_by_email(self) -> None:
+        if not self._selected_backups:
+            return
+        try:
+            opened = open_email_composer(self._selected_backups, int(self.winId()))
+        except (EmailSharingError, OSError, ValueError) as error:
+            QMessageBox.warning(self, "No se pudo compartir por correo", str(error))
+            return
+        if opened:
+            QMessageBox.information(
+                self,
+                "Borrador preparado",
+                "El cliente de correo se abrió con las copias seleccionadas adjuntas.",
+            )

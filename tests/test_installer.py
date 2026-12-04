@@ -62,3 +62,25 @@ def test_installer_copies_payload_and_registers_selected_shortcut(
         "registered_path": destination,
     }
     window.close()
+
+
+def test_uninstaller_registers_installed_executable_icon(tmp_path, monkeypatch):
+    class FakeKey:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    values = {}
+    monkeypatch.setattr(installer.winreg, "CreateKeyEx", lambda *args: FakeKey())
+    monkeypatch.setattr(
+        installer.winreg,
+        "SetValueEx",
+        lambda key, name, reserved, value_type, value: values.update({name: (value, value_type)}),
+    )
+
+    installer.register_uninstaller(tmp_path / "carpeta con espacios")
+
+    executable = tmp_path / "carpeta con espacios" / "DMSPulse.exe"
+    assert values["DisplayIcon"] == (f'"{executable}",0', installer.winreg.REG_SZ)

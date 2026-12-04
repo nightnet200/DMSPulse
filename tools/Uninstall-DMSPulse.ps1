@@ -7,6 +7,36 @@ param(
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 
+function Get-InstallationCleanupScript([string]$Directory, [int]$UninstallerProcessId) {
+    $escapedDirectory = $Directory.Replace("'", "''")
+    return @"
+`$ErrorActionPreference = 'Stop'
+`$directory = '$escapedDirectory'
+Wait-Process -Id $UninstallerProcessId -ErrorAction SilentlyContinue
+try {
+    foreach (`$name in @('DMSPulse.exe', 'Uninstall-DMSPulse.ps1')) {
+        `$file = Join-Path `$directory `$name
+        if (Test-Path -LiteralPath `$file) {
+            Remove-Item -LiteralPath `$file -Force
+        }
+    }
+    if ((Test-Path -LiteralPath `$directory -PathType Container) -and
+        -not (Get-ChildItem -LiteralPath `$directory -Force | Select-Object -First 1)) {
+        Remove-Item -LiteralPath `$directory -Force
+    }
+} catch {
+    Add-Type -AssemblyName System.Windows.Forms
+    [System.Windows.Forms.MessageBox]::Show(
+        "No se pudieron eliminar todos los archivos de la aplicación: `$(`$_.Exception.Message)",
+        'Aviso de desinstalación',
+        [System.Windows.Forms.MessageBoxButtons]::OK,
+        [System.Windows.Forms.MessageBoxIcon]::Warning
+    ) | Out-Null
+    exit 1
+}
+"@
+}
+
 $installDirectory = Split-Path -Parent $MyInvocation.MyCommand.Path
 $appExecutable = Join-Path $installDirectory 'DMSPulse.exe'
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\DMSPulse'
@@ -98,8 +128,8 @@ foreach ($destinationsPath in @($automaticDestinations, $customDestinations)) {
 foreach ($shortcut in $shortcuts) {
     if (Test-Path $shortcut) { Remove-Item -LiteralPath $shortcut -Force -ErrorAction SilentlyContinue }
 }
-if (Test-Path $startMenu) {
-    Remove-Item -LiteralPath $startMenu -Force -Recurse -ErrorAction SilentlyContinue
+if ((Test-Path $startMenu) -and -not (Get-ChildItem -LiteralPath $startMenu -Force | Select-Object -First 1)) {
+    Remove-Item -LiteralPath $startMenu -Force -ErrorAction SilentlyContinue
 }
 
 # Cierra únicamente los procesos iniciados desde esta carpeta de instalación.
@@ -152,13 +182,9 @@ if ($removeData) {
     }
 }
 
-# PowerShell se ejecuta desde la carpeta que se retira; difiere el borrado hasta salir.
+# Difiere el borrado del desinstalador hasta que el proceso termine.
 if (Test-Path $installDirectory) {
-    $quotedDirectory = ConvertTo-Json -InputObject $installDirectory -Compress
-    $uninstallerProcessId = $PID
-    $cleanupScript = "`$directory = $quotedDirectory; " +
-        "Wait-Process -Id $uninstallerProcessId -ErrorAction SilentlyContinue; " +
-        "Remove-Item -LiteralPath `$directory -Recurse -Force -ErrorAction SilentlyContinue"
+    $cleanupScript = Get-InstallationCleanupScript $installDirectory $PID
     $encodedCleanup = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($cleanupScript))
     Start-Process -FilePath 'powershell.exe' -WindowStyle Hidden -ArgumentList @(
         '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $encodedCleanup

@@ -33,14 +33,6 @@ $setupExecutable = Join-Path $outputDirectory "DMSPulse-Setup_$distributionVersi
 $appLog = Join-Path $buildDirectory 'pyinstaller-app.log'
 $installerLog = Join-Path $buildDirectory 'pyinstaller-installer.log'
 
-foreach ($artifact in @(
-    (Get-ChildItem -LiteralPath $outputDirectory -Filter 'DMSPulse_*.exe' -File -ErrorAction SilentlyContinue),
-    (Get-ChildItem -LiteralPath $outputDirectory -Filter 'DMSPulse-Setup_*.exe' -File -ErrorAction SilentlyContinue)
-)) {
-    if ($artifact -and ($artifact.FullName -ne $appExecutable) -and ($artifact.FullName -ne $setupExecutable)) {
-        Remove-Item -LiteralPath $artifact.FullName -Force
-    }
-}
 foreach ($artifact in @($appExecutable, $setupExecutable)) {
     if (Test-Path $artifact) { Remove-Item -LiteralPath $artifact -Force }
 }
